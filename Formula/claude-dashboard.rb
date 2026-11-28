@@ -1,8 +1,8 @@
 class ClaudeDashboard < Formula
   desc "Claude Mission Control: local dashboard for Claude Code sessions"
   homepage "https://github.com/JonImmsWordpressDev/claude-dashboard"
-  url "https://github.com/JonImmsWordpressDev/claude-dashboard/archive/refs/tags/v1.22.0.tar.gz"
-  sha256 "bf99e2e34c3044f54d10b0372f11493b4715a6c7625b8f15c8c8446eaf6aa74c"
+  url "https://github.com/JonImmsWordpressDev/claude-dashboard/archive/refs/tags/v1.24.0.tar.gz"
+  sha256 "97f649b349347e9523c26b36c57e718465de7ba35bcd167d8edc8315e09826f0"
   license "MIT"
 
   depends_on "node"
@@ -13,7 +13,7 @@ class ClaudeDashboard < Formula
     (bin/"claude-dashboard").write <<~EOS
       #!/bin/bash
       export CLAUDE_DASH_CONFIG_DIR="${CLAUDE_DASH_CONFIG_DIR:-$HOME/.config/claude-dashboard}"
-      if [ "$1" = "statusline" ]; then
+      if [ "$1" = "statusline" ] || [ "$1" = "mcp" ]; then
         exec "#{Formula["node"].opt_bin}/node" "#{libexec}/bin/claude-dashboard.js" "$@"
       fi
       exec "#{Formula["node"].opt_bin}/node" "#{libexec}/server.js" "$@"
@@ -33,6 +33,9 @@ class ClaudeDashboard < Formula
     sleep 5
     assert_match "ok", shell_output("curl -s http://127.0.0.1:#{port}/api/health")
     assert_match "Opus", pipe_output("#{bin}/claude-dashboard statusline", '{"model":{"display_name":"Opus"}}')
+    initialize = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05",' \
+                 '"capabilities":{},"clientInfo":{"name":"brew-test","version":"1"}}}'
+    assert_match '"jsonrpc":"2.0"', pipe_output("#{bin}/claude-dashboard mcp", "#{initialize}\n")
   ensure
     Process.kill("TERM", pid)
   end
