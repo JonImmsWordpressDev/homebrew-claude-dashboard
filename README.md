@@ -20,5 +20,15 @@ brew update && brew upgrade claude-dashboard
 brew services restart claude-dashboard
 ```
 
+`brew services` runs the dashboard under launchd, which does not read your shell profile, so exporting `CLAUDE_DASH_PORT` in `.zshrc` does not reach it. Put `CLAUDE_DASH_*` settings in `~/.config/claude-dashboard/env` instead, one `KEY=value` per line, then restart the service:
+
+```bash
+mkdir -p ~/.config/claude-dashboard
+echo CLAUDE_DASH_PORT=4600 >> ~/.config/claude-dashboard/env
+brew services restart claude-dashboard
+```
+
+A variable already set in the environment wins over the file.
+
 Main repo and full docs: https://github.com/JonImmsWordpressDev/claude-dashboard
 Release notes: https://github.com/JonImmsWordpressDev/claude-dashboard/releases
