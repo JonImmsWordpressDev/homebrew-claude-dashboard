@@ -1,0 +1,130 @@
+name: bump
+
+# Opens a PR when claude-dashboard has a release newer than the formula.
+# Merging stays manual. A PR opened with GITHUB_TOKEN does not trigger
+# test.yml, so the same checks run here and their results go in the PR body.
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: JonImmsWordpressDev/claude-dashboard
+      FORMULA: Formula/claude-dashboard.rb
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@main
+        id: setup
+
+      - name: Compare versions
+        id: version
+        run: |
+          latest_tag="$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)"
+          latest="${latest_tag#v}"
+          current="$(sed -nE 's|^ *url ".*/refs/tags/v?([0-9][^"/]*)\.tar\.gz".*|\1|p' "$FORMULA")"
+          echo "formula: $current, latest release: $latest ($latest_tag)"
+          if [ -z "$latest" ] || [ -z "$current" ]; then
+            echo "::error::could not read a version (formula: '$current', release: '$latest')"
+            exit 1
+          fi
+          newest="$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)"
+          if [ "$latest" = "$current" ] || [ "$newest" != "$latest" ]; then
+            echo "Formula is up to date."
+            echo "bump=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          branch="bump/$latest"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch already exists, leaving the open bump alone."
+            echo "bump=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "bump=true"
+            echo "version=$latest"
+            echo "tag=$latest_tag"
+            echo "branch=$branch"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Rewrite url and sha256
+        if: steps.version.outputs.bump == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          url="https://github.com/$UPSTREAM/archive/refs/tags/$TAG.tar.gz"
+          curl -fsSL "$url" -o "$RUNNER_TEMP/src.tar.gz"
+          sha="$(shasum -a 256 "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)"
+          sed -i '' -E \
+            -e "s|^( *url )\"[^\"]*\"|\1\"$url\"|" \
+            -e "s|^( *sha256 )\"[^\"]*\"|\1\"$sha\"|" \
+            "$FORMULA"
+          git diff
+
+      - name: Run formula checks
+        id: checks
+        if: steps.version.outputs.bump == 'true'
+        env:
+          TAP: ${{ steps.setup.outputs.tap-name }}
+        run: |
+          results="$RUNNER_TEMP/results.md"
+          : >"$results"
+          failed=0
+          check() {
+            if "$@" >"$RUNNER_TEMP/out.txt" 2>&1; then
+              echo "- pass: \`$*\`" >>"$results"
+            else
+              failed=1
+              {
+                echo "- FAIL: \`$*\`"
+                echo '  ```'
+                tail -n 30 "$RUNNER_TEMP/out.txt" | sed 's/^/  /'
+                echo '  ```'
+              } >>"$results"
+            fi
+            cat "$RUNNER_TEMP/out.txt"
+          }
+          check brew style "$TAP"
+          check brew audit --strict --formula "$TAP/claude-dashboard"
+          check brew install --build-from-source "$TAP/claude-dashboard"
+          check brew test "$TAP/claude-dashboard"
+          echo "failed=$failed" >>"$GITHUB_OUTPUT"
+
+      - name: Open PR
+        if: steps.version.outputs.bump == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          BRANCH: ${{ steps.version.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -m "claude-dashboard $VERSION" -- "$FORMULA"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+          {
+            echo "Automated bump to [claude-dashboard $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG)."
+            echo
+            echo "Checks run in the [bump job]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID):"
+            echo
+            cat "$RUNNER_TEMP/results.md"
+          } >"$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$BRANCH" \
+            --title "claude-dashboard $VERSION" --body-file "$RUNNER_TEMP/body.md"
+
+      - name: Fail the run if a check failed
+        if: steps.checks.outputs.failed == '1'
+        run: |
+          echo "::error::formula checks failed, see the PR body"
+          exit 1

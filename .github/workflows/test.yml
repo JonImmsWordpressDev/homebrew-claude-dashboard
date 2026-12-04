@@ -1,0 +1,30 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formula:
+    runs-on: macos-latest
+    steps:
+      # Checks out this repo as the tap (and runs `brew trust` on it).
+      - uses: Homebrew/actions/setup-homebrew@main
+        id: setup
+
+      - name: brew style
+        run: brew style "${{ steps.setup.outputs.tap-name }}"
+
+      - name: brew audit
+        run: brew audit --strict --formula "${{ steps.setup.outputs.tap-name }}/claude-dashboard"
+
+      - name: brew install
+        run: brew install --build-from-source "${{ steps.setup.outputs.tap-name }}/claude-dashboard"
+
+      - name: brew test
+        run: brew test "${{ steps.setup.outputs.tap-name }}/claude-dashboard"
