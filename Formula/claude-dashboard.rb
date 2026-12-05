@@ -20,6 +20,23 @@ class ClaudeDashboard < Formula
     EOS
   end
 
+  def caveats
+    <<~EOS
+      Start the dashboard with `brew services start claude-dashboard`, then open
+        http://127.0.0.1:4517
+
+      SwiftBar menu bar plugin: point SwiftBar's plugin folder at
+        #{opt_libexec}/menubar
+      This path stays the same across upgrades; the versioned Cellar path does not.
+
+      Claude Code statusline, in ~/.claude/settings.json:
+        "statusLine": { "type": "command", "command": "claude-dashboard statusline", "padding": 0 }
+
+      MCP server for Claude Code:
+        claude mcp add --scope user mission-control -- claude-dashboard mcp
+    EOS
+  end
+
   service do
     run [opt_bin/"claude-dashboard"]
     keep_alive true
