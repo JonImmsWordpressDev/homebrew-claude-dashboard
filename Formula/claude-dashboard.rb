@@ -13,6 +13,14 @@ class ClaudeDashboard < Formula
     (bin/"claude-dashboard").write <<~EOS
       #!/bin/bash
       export CLAUDE_DASH_CONFIG_DIR="${CLAUDE_DASH_CONFIG_DIR:-$HOME/.config/claude-dashboard}"
+      # launchd ignores the shell profile, so `brew services` users set CLAUDE_DASH_* here.
+      # One KEY=value per line; a variable already set in the environment wins.
+      if [ -f "$CLAUDE_DASH_CONFIG_DIR/env" ]; then
+        while IFS='=' read -r key value || [ -n "$key" ]; do
+          case "$key" in CLAUDE_DASH_*) ;; *) continue ;; esac
+          printenv "$key" >/dev/null || export "$key=${value%$'\\r'}"
+        done < "$CLAUDE_DASH_CONFIG_DIR/env"
+      fi
       if [ "$1" = "statusline" ] || [ "$1" = "mcp" ]; then
         exec "#{formula_opt_bin("node")}/node" "#{libexec}/bin/claude-dashboard.js" "$@"
       fi
@@ -34,6 +42,12 @@ class ClaudeDashboard < Formula
 
       MCP server for Claude Code:
         claude mcp add --scope user mission-control -- claude-dashboard mcp
+
+      To change the port or other CLAUDE_DASH_* settings for `brew services`,
+      put them in ~/.config/claude-dashboard/env, one KEY=value per line:
+        mkdir -p ~/.config/claude-dashboard
+        echo CLAUDE_DASH_PORT=4600 >> ~/.config/claude-dashboard/env
+        brew services restart claude-dashboard
     EOS
   end
 
@@ -46,7 +60,8 @@ class ClaudeDashboard < Formula
 
   test do
     port = free_port
-    pid = spawn({ "CLAUDE_DASH_PORT" => port.to_s }, bin/"claude-dashboard")
+    (testpath/"config/env").write "CLAUDE_DASH_PORT=#{port}\n"
+    pid = spawn({ "CLAUDE_DASH_CONFIG_DIR" => (testpath/"config").to_s }, bin/"claude-dashboard")
     sleep 5
     assert_match "ok", shell_output("curl -s http://127.0.0.1:#{port}/api/health")
     assert_match "Opus", pipe_output("#{bin}/claude-dashboard statusline", '{"model":{"display_name":"Opus"}}')
