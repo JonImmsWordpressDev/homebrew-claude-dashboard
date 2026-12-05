@@ -14,9 +14,9 @@ class ClaudeDashboard < Formula
       #!/bin/bash
       export CLAUDE_DASH_CONFIG_DIR="${CLAUDE_DASH_CONFIG_DIR:-$HOME/.config/claude-dashboard}"
       if [ "$1" = "statusline" ] || [ "$1" = "mcp" ]; then
-        exec "#{Formula["node"].opt_bin}/node" "#{libexec}/bin/claude-dashboard.js" "$@"
+        exec "#{formula_opt_bin("node")}/node" "#{libexec}/bin/claude-dashboard.js" "$@"
       fi
-      exec "#{Formula["node"].opt_bin}/node" "#{libexec}/server.js" "$@"
+      exec "#{formula_opt_bin("node")}/node" "#{libexec}/server.js" "$@"
     EOS
   end
 

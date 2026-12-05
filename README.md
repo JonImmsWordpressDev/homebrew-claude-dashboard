@@ -20,5 +20,7 @@ brew update && brew upgrade claude-dashboard
 brew services restart claude-dashboard
 ```
 
+A PR bumping the formula is opened automatically within a day of a new claude-dashboard release, after `brew audit`, `brew install` and `brew test` run against it.
+
 Main repo and full docs: https://github.com/JonImmsWordpressDev/claude-dashboard
 Release notes: https://github.com/JonImmsWordpressDev/claude-dashboard/releases
