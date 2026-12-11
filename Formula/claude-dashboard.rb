@@ -15,10 +15,33 @@ class ClaudeDashboard < Formula
       export CLAUDE_DASH_CONFIG_DIR="${CLAUDE_DASH_CONFIG_DIR:-$HOME/.config/claude-dashboard}"
       # launchd ignores the shell profile, so `brew services` users set CLAUDE_DASH_* here.
       # One KEY=value per line; a variable already set in the environment wins.
+      # Accepts the shell-profile forms too: `export`, surrounding quotes, a trailing # comment.
       if [ -f "$CLAUDE_DASH_CONFIG_DIR/env" ]; then
-        while IFS='=' read -r key value || [ -n "$key" ]; do
-          case "$key" in CLAUDE_DASH_*) ;; *) continue ;; esac
-          printenv "$key" >/dev/null || export "$key=${value%$'\\r'}"
+        n=0 dq='"' sq="'"
+        while IFS= read -r line || [ -n "$line" ]; do
+          n=$((n + 1))
+          line="${line%$'\\r'}"
+          line="${line#"${line%%[![:space:]]*}"}"
+          case "$line" in
+            "" | "#"*) continue ;;
+            export[[:space:]]*) line="${line#export}"; line="${line#"${line%%[![:space:]]*}"}" ;;
+          esac
+          key="${line%%=*}" value="${line#*=}"
+          case "$key" in
+            CLAUDE_DASH_*[!A-Za-z0-9_]* | "$line") key= ;;
+            CLAUDE_DASH_?*) ;;
+            *) key= ;;
+          esac
+          if [ -z "$key" ]; then
+            echo "claude-dashboard: ignoring line $n of $CLAUDE_DASH_CONFIG_DIR/env, expected CLAUDE_DASH_NAME=value" >&2
+            continue
+          fi
+          case "$value" in
+            "$dq"*"$dq"*) value="${value:1}"; value="${value%%"$dq"*}" ;;
+            "$sq"*"$sq"*) value="${value:1}"; value="${value%%"$sq"*}" ;;
+            *) value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}" ;;
+          esac
+          printenv "$key" >/dev/null || export "$key=$value"
         done < "$CLAUDE_DASH_CONFIG_DIR/env"
       fi
       if [ "$1" = "statusline" ] || [ "$1" = "mcp" ]; then
@@ -60,7 +83,7 @@ class ClaudeDashboard < Formula
 
   test do
     port = free_port
-    (testpath/"config/env").write "CLAUDE_DASH_PORT=#{port}\n"
+    (testpath/"config/env").write "# brew test\nexport CLAUDE_DASH_PORT=\"#{port}\"  # dev port\n"
     pid = spawn({ "CLAUDE_DASH_CONFIG_DIR" => (testpath/"config").to_s }, bin/"claude-dashboard")
     sleep 5
     assert_match "ok", shell_output("curl -s http://127.0.0.1:#{port}/api/health")
