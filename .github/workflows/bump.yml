@@ -46,11 +46,21 @@ jobs:
             exit 0
           fi
           branch="bump/$latest"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "Branch $branch already exists, leaving the open bump alone."
-            echo "bump=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # Look for a PR, not the branch: a branch left by a run that could
+          # not open its PR must be retried, not skipped forever.
+          prs="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all --json state --jq 'map(.state) | join(" ")')"
+          case " $prs " in
+            *" OPEN "*)
+              echo "A PR for $branch is already open, leaving it alone."
+              echo "bump=false" >>"$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            *" CLOSED "* | *" MERGED "*)
+              echo "A PR for $branch was closed, not opening another."
+              echo "bump=false" >>"$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
           {
             echo "bump=true"
             echo "version=$latest"
@@ -112,7 +122,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git commit -m "claude-dashboard $VERSION" -- "$FORMULA"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+          # --force: the branch may be left over from a run whose PR failed.
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           {
             echo "Automated bump to [claude-dashboard $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG)."
             echo
@@ -120,8 +131,21 @@ jobs:
             echo
             cat "$RUNNER_TEMP/results.md"
           } >"$RUNNER_TEMP/body.md"
-          gh pr create --base main --head "$BRANCH" \
-            --title "claude-dashboard $VERSION" --body-file "$RUNNER_TEMP/body.md"
+          if ! gh pr create --base main --head "$BRANCH" \
+            --title "claude-dashboard $VERSION" --body-file "$RUNNER_TEMP/body.md"; then
+            compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1"
+            {
+              echo "## Could not open the bump PR"
+              echo
+              echo "Branch \`$BRANCH\` is pushed. Open the PR by hand: $compare"
+              echo
+              echo "If the error says GitHub Actions may not create pull requests, turn on"
+              echo "\"Allow GitHub Actions to create and approve pull requests\" in"
+              echo "Settings > Actions > General. The next run retries either way."
+            } >>"$GITHUB_STEP_SUMMARY"
+            echo "::error::could not open the PR for $BRANCH, see the job summary"
+            exit 1
+          fi
 
       - name: Fail the run if a check failed
         if: steps.checks.outputs.failed == '1'
