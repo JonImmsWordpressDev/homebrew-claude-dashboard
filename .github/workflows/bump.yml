@@ -1,6 +1,9 @@
 name: bump
 
-# Opens a PR when claude-dashboard has a release newer than the formula.
+# Opens a PR when claude-dashboard has a version on npm newer than the
+# formula. The npm `latest` dist-tag is what users can install; a version
+# can be tagged and published without a GitHub release, so releases are not
+# read. The formula is built from the matching upstream tag.
 # Merging stays manual. A PR opened with GITHUB_TOKEN does not trigger
 # test.yml, so the same checks run here and their results go in the PR body.
 
@@ -23,6 +26,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       UPSTREAM: JonImmsWordpressDev/claude-dashboard
+      NPM_PACKAGE: claude-mission-control
       FORMULA: Formula/claude-dashboard.rb
     steps:
       - uses: Homebrew/actions/setup-homebrew@main
@@ -31,12 +35,12 @@ jobs:
       - name: Compare versions
         id: version
         run: |
-          latest_tag="$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)"
-          latest="${latest_tag#v}"
+          latest="$(curl -fsSL "https://registry.npmjs.org/$NPM_PACKAGE" | jq -r '."dist-tags".latest // empty')"
+          latest_tag="v$latest"
           current="$(sed -nE 's|^ *url ".*/refs/tags/v?([0-9][^"/]*)\.tar\.gz".*|\1|p' "$FORMULA")"
-          echo "formula: $current, latest release: $latest ($latest_tag)"
+          echo "formula: $current, latest on npm: $latest"
           if [ -z "$latest" ] || [ -z "$current" ]; then
-            echo "::error::could not read a version (formula: '$current', release: '$latest')"
+            echo "::error::could not read a version (formula: '$current', npm: '$latest')"
             exit 1
           fi
           newest="$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)"
@@ -44,6 +48,17 @@ jobs:
             echo "Formula is up to date."
             echo "bump=false" >>"$GITHUB_OUTPUT"
             exit 0
+          fi
+          # The formula is built from the tag, so wait for it if npm is ahead.
+          if ! gh api "repos/$UPSTREAM/git/ref/tags/$latest_tag" --silent 2>"$RUNNER_TEMP/tag.err"; then
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/tag.err"; then
+              echo "npm has $latest but $UPSTREAM has no tag $latest_tag yet, trying again next run."
+              echo "bump=false" >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/tag.err"
+            echo "::error::could not look up tag $latest_tag in $UPSTREAM"
+            exit 1
           fi
           branch="bump/$latest"
           # Look for a PR, not the branch: a branch left by a run that could
@@ -125,7 +140,7 @@ jobs:
           # --force: the branch may be left over from a run whose PR failed.
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           {
-            echo "Automated bump to [claude-dashboard $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG)."
+            echo "Automated bump to [claude-dashboard $TAG](https://github.com/$UPSTREAM/tree/$TAG), the \`latest\` version of $NPM_PACKAGE on npm."
             echo
             echo "Checks run in the [bump job]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID):"
             echo
