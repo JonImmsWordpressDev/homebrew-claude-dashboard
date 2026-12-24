@@ -20,17 +20,26 @@ concurrency:
   group: bump
   cancel-in-progress: false
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  UPSTREAM: JonImmsWordpressDev/claude-dashboard
+  NPM_PACKAGE: claude-mission-control
+  FORMULA: Formula/claude-dashboard.rb
+
 jobs:
-  bump:
-    runs-on: macos-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      UPSTREAM: JonImmsWordpressDev/claude-dashboard
-      NPM_PACKAGE: claude-mission-control
-      FORMULA: Formula/claude-dashboard.rb
+  # Hosted macOS runners are often unavailable, and a job that gets none is
+  # cancelled and shows red. Deciding whether to bump needs only curl, jq and
+  # gh, so it runs on Linux; a macOS runner is asked for only when there is
+  # a version to bump.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      bump: ${{ steps.version.outputs.bump }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      branch: ${{ steps.version.outputs.branch }}
     steps:
-      - uses: Homebrew/actions/setup-homebrew@main
-        id: setup
+      - uses: actions/checkout@v4
 
       - name: Compare versions
         id: version
@@ -83,10 +92,17 @@ jobs:
             echo "branch=$branch"
           } >>"$GITHUB_OUTPUT"
 
+  bump:
+    needs: check
+    if: needs.check.outputs.bump == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@main
+        id: setup
+
       - name: Rewrite url and sha256
-        if: steps.version.outputs.bump == 'true'
         env:
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.check.outputs.tag }}
         run: |
           url="https://github.com/$UPSTREAM/archive/refs/tags/$TAG.tar.gz"
           curl -fsSL "$url" -o "$RUNNER_TEMP/src.tar.gz"
@@ -99,7 +115,6 @@ jobs:
 
       - name: Run formula checks
         id: checks
-        if: steps.version.outputs.bump == 'true'
         env:
           TAP: ${{ steps.setup.outputs.tap-name }}
         run: |
@@ -127,11 +142,10 @@ jobs:
           echo "failed=$failed" >>"$GITHUB_OUTPUT"
 
       - name: Open PR
-        if: steps.version.outputs.bump == 'true'
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
-          BRANCH: ${{ steps.version.outputs.branch }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+          BRANCH: ${{ needs.check.outputs.branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
