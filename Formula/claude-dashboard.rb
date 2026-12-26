@@ -9,6 +9,16 @@ class ClaudeDashboard < Formula
 
   def install
     libexec.install Dir["*"]
+    # SwiftBar runs the plugin with neither the shell profile nor the env file below,
+    # so read the port from that env file when the environment does not set one.
+    # inreplace reads backslashes in the replacement, so \\2 lands in the plugin as \2.
+    inreplace libexec/"menubar/claude-dash.15s.sh", 'PORT="${CLAUDE_DASH_PORT:-4517}"', <<~'SH'.chomp
+      if [ -z "$CLAUDE_DASH_PORT" ]; then
+        f="${CLAUDE_DASH_CONFIG_DIR:-$HOME/.config/claude-dashboard}/env"
+        [ -f "$f" ] && CLAUDE_DASH_PORT=$(sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?CLAUDE_DASH_PORT=["'"'"']?([0-9]+).*/\\2/p' "$f" | head -n 1)
+      fi
+      PORT="${CLAUDE_DASH_PORT:-4517}"
+    SH
     # Config outside the Cellar so upgrades keep names/ignores/settings.
     (bin/"claude-dashboard").write <<~EOS
       #!/bin/bash
@@ -91,6 +101,11 @@ class ClaudeDashboard < Formula
     initialize = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05",' \
                  '"capabilities":{},"clientInfo":{"name":"brew-test","version":"1"}}}'
     assert_match '"jsonrpc":"2.0"', pipe_output("#{bin}/claude-dashboard mcp", "#{initialize}\n")
+    # The SwiftBar plugin, run with a bare environment as SwiftBar does, finds the port in the env file.
+    (testpath/".config/claude-dashboard").install_symlink testpath/"config/env"
+    plugin = shell_output("env -i HOME=#{testpath} PATH=/usr/bin:/bin bash #{opt_libexec}/menubar/claude-dash.15s.sh")
+    refute_match "offline", plugin
+    assert_match "href=http://127.0.0.1:#{port}", plugin
   ensure
     Process.kill("TERM", pid)
   end
