@@ -1,8 +1,8 @@
 class ClaudeDashboard < Formula
   desc "Claude Mission Control: local dashboard for Claude Code sessions"
   homepage "https://github.com/JonImmsWordpressDev/claude-dashboard"
-  url "https://github.com/JonImmsWordpressDev/claude-dashboard/archive/refs/tags/v1.24.0.tar.gz"
-  sha256 "97f649b349347e9523c26b36c57e718465de7ba35bcd167d8edc8315e09826f0"
+  url "https://github.com/JonImmsWordpressDev/claude-dashboard/archive/refs/tags/v1.25.0.tar.gz"
+  sha256 "f4bd1b601110d93ae3a6044ce42fe0d2f88deffd725e252b12d9b66d01326f5b"
   license "MIT"
 
   depends_on "node"
