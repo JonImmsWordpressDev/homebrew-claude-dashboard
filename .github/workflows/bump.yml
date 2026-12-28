@@ -15,6 +15,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: bump
@@ -172,6 +173,31 @@ jobs:
               echo "\"Allow GitHub Actions to create and approve pull requests\" in"
               echo "Settings > Actions > General. The next run retries either way."
             } >>"$GITHUB_STEP_SUMMARY"
+            # Also keep one issue per version, so a stuck bump shows outside
+            # the Actions tab. Retries update its body instead of adding more.
+            title="Bump to $VERSION needs a PR"
+            run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            {
+              echo "The \`bump\` workflow pushed \`$BRANCH\` but could not open its PR."
+              echo
+              echo "- Open the PR by hand: $compare"
+              echo "- Latest failed run: $run_url"
+              echo
+              echo "If the run says GitHub Actions may not create pull requests, turn on"
+              echo "\"Allow GitHub Actions to create and approve pull requests\" in"
+              echo "Settings > Actions > General. The workflow retries every day at 09:17 UTC"
+              echo "until a PR for \`$BRANCH\` exists; close this issue once it does."
+            } >"$RUNNER_TEMP/issue.md"
+            issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "\"$title\" in:title" --json number,title \
+              --jq "map(select(.title == \"$title\")) | .[0].number // empty")" || issue=""
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue.md" \
+                || echo "::warning::could not update issue #$issue"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/issue.md" \
+                || echo "::warning::could not open an issue for the stuck bump"
+            fi
             echo "::error::could not open the PR for $BRANCH, see the job summary"
             exit 1
           fi
